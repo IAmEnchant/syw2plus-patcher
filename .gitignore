@@ -1,0 +1,32 @@
+# Game binaries — NEVER commit. The patcher operates on a user-owned client.
+*.exe
+*.exe.bak
+*.bak
+
+# Compiled native patcher
+client_patcher
+client_patcher.exe
+*.o
+*.obj
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+
+# Reverse-engineering scaffolding / local notes (keep private)
+RE_MAPPING.md
+*.etl
+*.cab
+packets*.txt

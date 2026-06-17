@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SYW2+ Client Patcher</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', -apple-system, sans-serif; background: #0f1117; color: #e1e4e8; min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; }
+.container { width: 420px; padding: 32px 32px 48px; margin-top: 48px; }
+h1 { font-size: 20px; font-weight: 600; margin-bottom: 24px; color: #f0f3f6; }
+.section { margin-bottom: 20px; }
+.section-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: #7a8290; margin-bottom: 8px; }
+
+.drop-zone { border: 2px dashed #2d333b; border-radius: 8px; padding: 32px; text-align: center; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.drop-zone:hover, .drop-zone.drag-over { border-color: #58a6ff; background: rgba(88, 166, 255, 0.05); }
+.drop-zone.has-file { border-color: #2d333b; border-style: solid; background: #161b22; cursor: default; }
+.drop-zone input { display: none; }
+.drop-label { color: #7a8290; font-size: 14px; }
+.drop-label strong { color: #58a6ff; }
+.file-info { font-size: 13px; color: #8b949e; }
+.file-name { color: #e1e4e8; font-weight: 500; }
+
+input[type="text"] { width: 100%; padding: 8px 12px; background: #161b22; border: 1px solid #2d333b; border-radius: 6px; color: #e1e4e8; font-size: 13px; outline: none; transition: border-color 0.15s; }
+input[type="text"]:focus { border-color: #58a6ff; }
+input[type="text"]::placeholder { color: #484f58; }
+
+button.patch { width: 100%; padding: 10px; background: #238636; border: 1px solid #2ea043; border-radius: 6px; color: #fff; font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.15s; }
+button.patch:hover:not(:disabled) { background: #2ea043; }
+button.patch:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.tip { margin-top: 20px; padding: 14px; border: 1px solid #2d333b; border-radius: 6px; background: #161b22; font-size: 12px; line-height: 1.7; color: #8b949e; }
+.tip-title { font-size: 12px; font-weight: 600; color: #7a8290; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+.tip dt { color: #e1e4e8; font-weight: 500; margin-top: 10px; }
+.tip dt:first-of-type { margin-top: 0; }
+.tip dd { margin: 2px 0 0 0; }
+.tip code { background: #0d1117; padding: 1px 5px; border-radius: 3px; font-family: 'Consolas', 'SF Mono', monospace; font-size: 11px; color: #79c0ff; }
+
+.log { margin-top: 16px; padding: 12px; background: #161b22; border: 1px solid #2d333b; border-radius: 6px; font-family: 'Consolas', 'SF Mono', monospace; font-size: 12px; line-height: 1.6; max-height: 200px; overflow-y: auto; overflow-x: hidden; word-break: break-all; display: none; }
+.log.visible { display: block; }
+.log .ok { color: #3fb950; }
+.log .skip { color: #d29922; }
+.log .err { color: #f85149; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>SYW2+ Client Patcher</h1>
+
+  <div class="section">
+    <div class="section-title">임진록2+ 조선의 반격 실행 파일 선택</div>
+    <div class="drop-zone" id="dropZone">
+      <div class="drop-label" id="dropLabel"><strong>클릭</strong> 또는 파일을 여기에 드롭</div>
+      <input type="file" id="fileInput" accept=".exe">
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">서버 주소</div>
+    <input type="text" id="chatTarget" placeholder="IP 또는 호스트명 (빈칸 = chat.hqteam.net 유지)">
+  </div>
+
+  <button class="patch" id="patchBtn" disabled>패치 및 다운로드</button>
+
+  <div class="log" id="log"></div>
+
+  <div class="tip">
+    <div class="tip-title">패치 내용</div>
+    <dl>
+      <dt>채팅 서버 연결 수정</dt>
+      <dd>클라이언트에 하드코딩된 채팅 IP 덮어쓰기 루틴을 제거하고, 서버 주소를 지정한 값으로 교체합니다. 빈칸이면 원본 도메인 <code>chat.hqteam.net</code>을 유지합니다.</dd>
+      <dt>로비 이용자 수 표시</dt>
+      <dd>로비 헤더의 이용자 수가 항상 0으로 표시되는 버그를 수정합니다. 코드 케이브를 삽입하여 실시간 참가자 수를 표시합니다.</dd>
+      <dt>유저 패치 호환</dt>
+      <dd>다른 패치가 이미 적용된 바이너리도 지원합니다. 기본 코드 케이브가 점유된 경우 빈 영역을 자동으로 탐색합니다.</dd>
+      <dt>안전성</dt>
+      <dd>원본 파일은 수정되지 않습니다. 패치된 사본이 <code>*_patched.exe</code>로 다운로드됩니다.</dd>
+    </dl>
+  </div>
+</div>
+
+<script>
+/* ── Patch data ── */
+const CHAT_PATCH_OFFSET = 0x053BB0;
+const CHAT_PATCH_ORIGINAL = new Uint8Array([
+  0xBF,0x84,0x0C,0x4F,0x00, 0x83,0xC9,0xFF, 0x33,0xC0,
+  0x8D,0x54,0x24,0x0C, 0xF2,0xAE, 0xF7,0xD1, 0x2B,0xF9,
+  0x8B,0xC1, 0x8B,0xF7, 0x8B,0xFA, 0xC1,0xE9,0x02,
+  0xF3,0xA5, 0x8B,0xC8, 0x83,0xE1,0x03, 0xF3,0xA4
+]);
+const CHAT_PATCH_SIZE = CHAT_PATCH_ORIGINAL.length;
+
+const CHAT_HOST_OFFSET = 0x0F0C94;
+const CHAT_HOST_SIZE = 16;
+const CHAT_HOST_ORIGINAL = new TextEncoder().encode("chat.hqteam.net\0");
+
+const LOBBY_SITE_OFFSET = 0x05EE6A;
+const LOBBY_SITE_ORIGINAL = new Uint8Array([0x8B,0x15,0x28,0xB5,0xC4,0x00]);
+const LOBBY_SITE_RETURN = 0x05EE70;
+const LOBBY_CALL_TARGET = 0x05B390;
+const LOBBY_CAVE_SIZE = 21;
+const LOBBY_CAVE_DEFAULT = 0x0E4AE5;
+
+/* ── State ── */
+let fileBuffer = null;
+let fileName = '';
+
+/* ── DOM ── */
+const dropZone = document.getElementById('dropZone');
+const dropLabel = document.getElementById('dropLabel');
+const fileInput = document.getElementById('fileInput');
+const patchBtn = document.getElementById('patchBtn');
+const logEl = document.getElementById('log');
+
+/* ── File handling ── */
+dropZone.addEventListener('click', () => { if (!fileBuffer) fileInput.click(); });
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files.length) loadFile(fileInput.files[0]); });
+
+function loadFile(file) {
+  fileName = file.name;
+  const reader = new FileReader();
+  reader.onload = () => {
+    fileBuffer = new Uint8Array(reader.result);
+    dropZone.classList.add('has-file');
+    dropLabel.innerHTML = `<span class="file-name">${esc(fileName)}</span><br><span class="file-info">${(fileBuffer.length / 1024).toFixed(0)} KB</span>`;
+    patchBtn.disabled = false;
+    logEl.classList.remove('visible');
+    logEl.innerHTML = '';
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+/* ── Helpers ── */
+function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;'); }
+
+function arrEqual(a, b, offset, len) {
+  for (let i = 0; i < len; i++) if (a[offset + i] !== b[i]) return false;
+  return true;
+}
+
+function arrAllZero(a, offset, len) {
+  for (let i = 0; i < len; i++) if (a[offset + i] !== 0) return false;
+  return true;
+}
+
+function arrAllVal(a, offset, val, len) {
+  for (let i = 0; i < len; i++) if (a[offset + i] !== val) return false;
+  return true;
+}
+
+function arrCopy(dst, offset, src) {
+  for (let i = 0; i < src.length; i++) dst[offset + i] = src[i];
+}
+
+function hexBytes(arr, offset, len) {
+  let s = '';
+  for (let i = 0; i < len; i++) s += arr[offset + i].toString(16).padStart(2, '0');
+  return s;
+}
+
+function log(cls, msg) {
+  logEl.innerHTML += `<div class="${cls}">${esc(msg)}</div>`;
+  logEl.classList.add('visible');
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function readInt32LE(buf, offset) {
+  return buf[offset] | (buf[offset+1] << 8) | (buf[offset+2] << 16) | (buf[offset+3] << 24);
+}
+
+function writeInt32LE(buf, offset, val) {
+  buf[offset]     =  val        & 0xFF;
+  buf[offset + 1] = (val >> 8)  & 0xFF;
+  buf[offset + 2] = (val >> 16) & 0xFF;
+  buf[offset + 3] = (val >> 24) & 0xFF;
+}
+
+function buildLobbyCaveCode(caveOffset) {
+  const code = new Uint8Array(LOBBY_CAVE_SIZE);
+  code[0] = 0x51; code[1] = 0x50;
+  code[2] = 0xB9; code[3] = 0x48; code[4] = 0x2B; code[5] = 0xC5; code[6] = 0x00;
+  code[7] = 0xE8;
+  writeInt32LE(code, 8, LOBBY_CALL_TARGET - (caveOffset + 12));
+  code[12] = 0x8B; code[13] = 0xD0;
+  code[14] = 0x58; code[15] = 0x59;
+  code[16] = 0xE9;
+  writeInt32LE(code, 17, LOBBY_SITE_RETURN - (caveOffset + 21));
+  return code;
+}
+
+function buildSiteJmp(caveOffset) {
+  const patch = new Uint8Array(6);
+  patch[0] = 0xE9;
+  writeInt32LE(patch, 1, caveOffset - (LOBBY_SITE_OFFSET + 5));
+  patch[5] = 0x90;
+  return patch;
+}
+
+/* Parse PE sections, return executable ranges [{start, end}] */
+function getExecRanges(data) {
+  const ranges = [];
+  const e_lfanew = data[0x3C] | (data[0x3D] << 8) | (data[0x3E] << 16) | (data[0x3F] << 24);
+  const coffOff = e_lfanew + 4;
+  const numSections = data[coffOff + 2] | (data[coffOff + 3] << 8);
+  const optSize = data[coffOff + 16] | (data[coffOff + 17] << 8);
+  const secStart = coffOff + 20 + optSize;
+  for (let i = 0; i < numSections; i++) {
+    const s = secStart + i * 40;
+    const rawSize = readInt32LE(data, s + 16);
+    const rawPtr  = readInt32LE(data, s + 20);
+    const chars   = readInt32LE(data, s + 36);
+    if (chars & 0x20000000) /* IMAGE_SCN_MEM_EXECUTE */
+      ranges.push({ start: rawPtr, end: rawPtr + rawSize });
+  }
+  return ranges;
+}
+
+/* Find code cave only within executable sections */
+function findCodeCave(data, size) {
+  const ranges = getExecRanges(data);
+  let bestOffset = -1;
+  for (const r of ranges) {
+    let run = 0;
+    for (let i = r.start; i < r.end; i++) {
+      if (data[i] === 0) {
+        run++;
+        if (run >= size) bestOffset = i - size + 1;
+      } else {
+        run = 0;
+      }
+    }
+  }
+  return bestOffset;
+}
+
+/* ── Patch logic ── */
+function patchChat(data, hostValue) {
+  if (arrEqual(data, CHAT_PATCH_ORIGINAL, CHAT_PATCH_OFFSET, CHAT_PATCH_SIZE)) {
+    arrCopy(data, CHAT_PATCH_OFFSET, new Uint8Array(CHAT_PATCH_SIZE).fill(0x90));
+    log('ok', `채팅 덮어쓰기 코드 NOP 처리 (0x${CHAT_PATCH_OFFSET.toString(16).toUpperCase()}, ${CHAT_PATCH_SIZE}바이트)`);
+  } else if (arrAllVal(data, CHAT_PATCH_OFFSET, 0x90, CHAT_PATCH_SIZE)) {
+    log('skip', '채팅 덮어쓰기 코드 이미 패치됨');
+  } else {
+    throw new Error(`0x${CHAT_PATCH_OFFSET.toString(16).toUpperCase()}에서 예상치 못한 바이트: ${hexBytes(data, CHAT_PATCH_OFFSET, CHAT_PATCH_SIZE)}`);
+  }
+
+  const enc = new TextEncoder();
+  const target = hostValue ? (() => {
+    const e = enc.encode(hostValue);
+    if (e.length >= CHAT_HOST_SIZE) throw new Error(`호스트명이 너무 깁니다 (최대 ${CHAT_HOST_SIZE - 1}자)`);
+    const buf = new Uint8Array(CHAT_HOST_SIZE);
+    buf.set(e, 0);
+    return buf;
+  })() : CHAT_HOST_ORIGINAL;
+  const hostLabel = hostValue || 'chat.hqteam.net';
+
+  if (!arrEqual(data, CHAT_HOST_ORIGINAL, CHAT_HOST_OFFSET, CHAT_HOST_SIZE) &&
+      !arrEqual(data, target, CHAT_HOST_OFFSET, CHAT_HOST_SIZE)) {
+    let hasNull = false;
+    for (let i = 0; i < CHAT_HOST_SIZE; i++) if (data[CHAT_HOST_OFFSET + i] === 0) { hasNull = true; break; }
+    if (!hasNull) throw new Error(`0x${CHAT_HOST_OFFSET.toString(16).toUpperCase()}에서 예상치 못한 바이트`);
+  }
+
+  if (!arrEqual(data, target, CHAT_HOST_OFFSET, CHAT_HOST_SIZE)) {
+    arrCopy(data, CHAT_HOST_OFFSET, target);
+    log('ok', `채팅 호스트 → ${hostLabel}`);
+  } else {
+    log('skip', `채팅 호스트 이미 ${hostLabel}`);
+  }
+}
+
+function patchLobby(data) {
+  if (data[LOBBY_SITE_OFFSET] === 0xE9 && data[LOBBY_SITE_OFFSET + 5] === 0x90) {
+    const rel = readInt32LE(data, LOBBY_SITE_OFFSET + 1);
+    const existingCave = LOBBY_SITE_OFFSET + 5 + rel;
+    const expectedCode = buildLobbyCaveCode(existingCave);
+    if (arrEqual(data, expectedCode, existingCave, LOBBY_CAVE_SIZE)) {
+      log('skip', `로비 이용자 수 패치 이미 적용됨`);
+      return;
+    }
+  }
+
+  if (!arrEqual(data, LOBBY_SITE_ORIGINAL, LOBBY_SITE_OFFSET, LOBBY_SITE_ORIGINAL.length)) {
+    throw new Error(`0x${LOBBY_SITE_OFFSET.toString(16).toUpperCase()}에서 예상치 못한 바이트: ${hexBytes(data, LOBBY_SITE_OFFSET, LOBBY_SITE_ORIGINAL.length)}`);
+  }
+
+  let caveOffset = -1;
+  if (arrAllZero(data, LOBBY_CAVE_DEFAULT, LOBBY_CAVE_SIZE)) {
+    caveOffset = LOBBY_CAVE_DEFAULT;
+  } else {
+    log('skip', `기본 cave 점유됨 — 빈 영역 탐색 중...`);
+    caveOffset = findCodeCave(data, LOBBY_CAVE_SIZE);
+  }
+  if (caveOffset < 0) throw new Error('사용 가능한 코드 케이브를 찾을 수 없습니다');
+
+  arrCopy(data, caveOffset, buildLobbyCaveCode(caveOffset));
+  arrCopy(data, LOBBY_SITE_OFFSET, buildSiteJmp(caveOffset));
+  log('ok', `로비 이용자 수 패치 적용 (cave 0x${caveOffset.toString(16).toUpperCase()})`);
+}
+
+/* ── Main ── */
+patchBtn.addEventListener('click', () => {
+  if (!fileBuffer) return;
+  logEl.innerHTML = '';
+  logEl.classList.add('visible');
+
+  const data = new Uint8Array(fileBuffer);
+  const hostValue = document.getElementById('chatTarget').value.trim() || null;
+
+  try {
+    patchChat(data, hostValue);
+    patchLobby(data);
+
+    /* Clear PE checksum to avoid SmartScreen mismatch warning */
+    const lfanew = readInt32LE(data, 0x3C);
+    if (lfanew > 0 && lfanew + 4 + 20 + 68 < data.length) {
+      writeInt32LE(data, lfanew + 4 + 20 + 64, 0);
+    }
+
+    const outName = fileName.replace(/\.exe$/i, '_patched.exe');
+    const blob = new Blob([data], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = outName;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    log('ok', `다운로드: ${outName}`);
+  } catch (e) {
+    log('err', `오류: ${e.message}`);
+  }
+});
+</script>
+</body>
+</html>
